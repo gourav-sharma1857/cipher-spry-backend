@@ -5,7 +5,7 @@ import random
 from dotenv import load_dotenv
 import os
 
-from patterns import ALL_PATTERNS # Assuming patterns.py is in the same directory
+from patterns import ALL_PATTERNS, reverse_alphabet_substitution
 
 load_dotenv()
 
@@ -37,7 +37,7 @@ def get_patterned_word():
             'sp': '?????', # Wildcard for exactly 5 letters
             'max': 100    # Fetch up to 100 words to pick a random one from
         }
-        response = requests.get(WORD_API_URL, params=params)
+        response = requests.get(WORD_API_URL, params=params, timeout=5)
         response.raise_for_status() # Raise an exception for HTTP errors (4xx or 5xx)
         word_data = response.json()
 
@@ -72,6 +72,13 @@ def get_patterned_word():
 
         transformed_word = pattern_func(original_word)
 
+        # Some rules can leave a word as it was (e.g. swapping two identical letters).
+        # Mirroring the alphabet always changes it, so use that rather than show the answer.
+        if transformed_word == original_word:
+            pattern_func = last_pattern_func = reverse_alphabet_substitution
+            pattern_name = pattern_func.__name__
+            transformed_word = pattern_func(original_word)
+
         # 3. Return the data as JSON
         return jsonify({
             "original_word": original_word,
@@ -81,11 +88,13 @@ def get_patterned_word():
 
     except requests.exceptions.RequestException as e:
         print(f"Error fetching word from API: {e}")
-        return jsonify({"error": f"Could not fetch word from external API: {e}"}), 500
+        return jsonify({"error": "Could not fetch a word. Please try again."}), 500
     except Exception as e:
         print(f"An unexpected error occurred: {e}")
-        return jsonify({"error": f"Internal server error: {e}"}), 500
+        return jsonify({"error": "Internal server error"}), 500
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
-    app.run(debug=True, host="0.0.0.0", port=port)
+    # Debug mode lets visitors run code on the server, so it is off unless FLASK_DEBUG=1 is set locally
+    debug = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(debug=debug, host="0.0.0.0", port=port)
